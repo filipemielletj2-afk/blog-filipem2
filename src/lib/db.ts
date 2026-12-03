@@ -33,20 +33,67 @@ export function toPlain<T>(obj: T): T {
   return JSON.parse(JSON.stringify(obj));
 }
 
+export function resolvePersistentDataDir(): string {
+  if (process.env.DATA_DIR && process.env.DATA_DIR.trim()) {
+    return process.env.DATA_DIR.trim();
+  }
+
+  // Auto-detect Hostinger Node.js Web Apps ephemeral build path (e.g. ~/domains/example.com/hbuilds/versions/...)
+  try {
+    const cwd = process.cwd();
+    let realCwd = cwd;
+    try {
+      realCwd = fs.realpathSync(cwd);
+    } catch {}
+
+    for (const candidatePath of [realCwd, cwd]) {
+      const normalized = candidatePath.replace(/\\/g, '/');
+      const hostingerMatch = normalized.match(/^(.+\/domains\/[^/]+)\/(?:hbuilds|builds|releases|nodejs)\b/i);
+      if (hostingerMatch && hostingerMatch[1]) {
+        const persistentDir = path.join(hostingerMatch[1], 'persistent_data');
+        if (!fs.existsSync(persistentDir)) {
+          fs.mkdirSync(persistentDir, { recursive: true });
+        }
+        fs.accessSync(persistentDir, fs.constants.W_OK);
+        return persistentDir;
+      }
+    }
+  } catch {
+    // Fall back to default local data folder
+  }
+
+  return path.join(process.cwd(), 'data');
+}
+
+export function resolvePersistentUploadsDir(): string {
+  const dataDir = resolvePersistentDataDir();
+  const defaultDataDir = path.join(process.cwd(), 'data');
+  if (path.resolve(dataDir) !== path.resolve(defaultDataDir)) {
+    const uploadsDir = path.join(dataDir, 'uploads');
+    if (!fs.existsSync(uploadsDir)) {
+      try {
+        fs.mkdirSync(uploadsDir, { recursive: true });
+      } catch {}
+    }
+    return uploadsDir;
+  }
+  return path.join(process.cwd(), 'public', 'uploads');
+}
+
 export function getDb(): DatabaseSync {
   if (dbInstance) {
     publishDueScheduledArticles(dbInstance);
     return dbInstance;
   }
 
-  const dataDir = process.env.DATA_DIR || path.join(process.cwd(), 'data');
+  const dataDir = resolvePersistentDataDir();
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true });
   }
 
   const dbPath = path.join(dataDir, 'filipem2.sqlite');
-  if (process.env.DATA_DIR && !fs.existsSync(dbPath)) {
-    const seedPath = path.join(process.cwd(), 'data', 'filipem2.sqlite');
+  const seedPath = path.join(process.cwd(), 'data', 'filipem2.sqlite');
+  if (path.resolve(dbPath) !== path.resolve(seedPath) && !fs.existsSync(dbPath)) {
     if (fs.existsSync(seedPath)) {
       try {
         fs.copyFileSync(seedPath, dbPath);

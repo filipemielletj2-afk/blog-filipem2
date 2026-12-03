@@ -1,17 +1,23 @@
 import { NextResponse } from 'next/server';
-import { getDb } from '@/lib/db';
+import { getDb, resolvePersistentUploadsDir } from '@/lib/db';
 import path from 'node:path';
 import fs from 'node:fs';
 
 export async function GET(request: Request, { params }: { params: { filename: string } }) {
   try {
     const filename = path.basename(params.filename);
-    const uploadsDir = path.join(process.cwd(), 'public', 'uploads');
-    const diskPath = path.join(uploadsDir, filename);
+    const persistentUploadsDir = resolvePersistentUploadsDir();
+    const publicUploadsDir = path.join(process.cwd(), 'public', 'uploads');
+    const persistentDiskPath = path.join(persistentUploadsDir, filename);
+    const publicDiskPath = path.join(publicUploadsDir, filename);
 
-    // 1. If file already exists on disk, serve it directly
-    if (fs.existsSync(diskPath)) {
-      const fileBuffer = fs.readFileSync(diskPath);
+    // 1. If file exists in persistent uploads dir or public/uploads, serve it directly
+    const existingPath = fs.existsSync(persistentDiskPath)
+      ? persistentDiskPath
+      : (fs.existsSync(publicDiskPath) ? publicDiskPath : null);
+
+    if (existingPath) {
+      const fileBuffer = fs.readFileSync(existingPath);
       const ext = path.extname(filename).toLowerCase();
       const mimeTypes: Record<string, string> = {
         '.jpg': 'image/jpeg',
@@ -41,10 +47,10 @@ export async function GET(request: Request, { params }: { params: { filename: st
 
       // Re-create the file on disk for future fast reads
       try {
-        if (!fs.existsSync(uploadsDir)) {
-          fs.mkdirSync(uploadsDir, { recursive: true });
+        if (!fs.existsSync(persistentUploadsDir)) {
+          fs.mkdirSync(persistentUploadsDir, { recursive: true });
         }
-        fs.writeFileSync(diskPath, buffer);
+        fs.writeFileSync(persistentDiskPath, buffer);
       } catch (err) {
         console.error('Erro ao recriar arquivo de mídia no disco:', err);
       }
@@ -65,7 +71,7 @@ export async function GET(request: Request, { params }: { params: { filename: st
       lowerFilename.startsWith('1793391958980') ||
       lowerFilename.startsWith('1793392495814')
     ) {
-      const fallbackPath = path.join(uploadsDir, 'doctor-x-cover.png');
+      const fallbackPath = path.join(publicUploadsDir, 'doctor-x-cover.png');
       if (fs.existsSync(fallbackPath)) {
         return new Response(fs.readFileSync(fallbackPath), {
           headers: {
@@ -77,7 +83,7 @@ export async function GET(request: Request, { params }: { params: { filename: st
     }
 
     if (lowerFilename.includes('gta-6') || lowerFilename.includes('gta6')) {
-      const fallbackPath = path.join(uploadsDir, 'gta-6-cover.png');
+      const fallbackPath = path.join(publicUploadsDir, 'gta-6-cover.png');
       if (fs.existsSync(fallbackPath)) {
         return new Response(fs.readFileSync(fallbackPath), {
           headers: {

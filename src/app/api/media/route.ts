@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getDb } from '@/lib/db';
+import { getDb, resolvePersistentUploadsDir } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -88,13 +88,22 @@ export async function POST(request: Request) {
     const randomHex = crypto.randomBytes(8).toString('hex');
     const safeFilename = `${Date.now()}-${randomHex}${ext}`;
 
-    const uploadsDir = path.join(process.cwd(), 'public', 'uploads');
-    if (!fs.existsSync(uploadsDir)) {
-      fs.mkdirSync(uploadsDir, { recursive: true });
+    const persistentUploadsDir = resolvePersistentUploadsDir();
+    if (!fs.existsSync(persistentUploadsDir)) {
+      fs.mkdirSync(persistentUploadsDir, { recursive: true });
     }
+    fs.writeFileSync(path.join(persistentUploadsDir, safeFilename), buffer);
 
-    const filePath = path.join(uploadsDir, safeFilename);
-    fs.writeFileSync(filePath, buffer);
+    // Also mirror to public/uploads if different
+    const publicUploadsDir = path.join(process.cwd(), 'public', 'uploads');
+    if (path.resolve(publicUploadsDir) !== path.resolve(persistentUploadsDir)) {
+      try {
+        if (!fs.existsSync(publicUploadsDir)) {
+          fs.mkdirSync(publicUploadsDir, { recursive: true });
+        }
+        fs.writeFileSync(path.join(publicUploadsDir, safeFilename), buffer);
+      } catch {}
+    }
 
     const fileUrl = `/uploads/${safeFilename}`;
     const base64Data = buffer.toString('base64');
